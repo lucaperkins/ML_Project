@@ -167,7 +167,7 @@ I am responsible for module 3 (transformer) of a multi-label emotion classificat
 
 After Claude had described the module allocation from the repository (module 4: metrics, Ekman/sentiment groupings, error analysis, demo, report coordination):
 
-> est ce que tu peux fair ema partie
+> est ce que tu peux faire ma partie
 
 Follow-up, after Claude had also computed trivial references and edited shared files:
 
@@ -188,3 +188,32 @@ Follow-up, after Claude had also computed trivial references and edited shared f
 - Ran `02_evaluation_tools.ipynb` end to end on the real data: the five `assert` checks pass (regrouping matches notebook 01, a perfect model scores 1, our bootstrap F1 equals scikit-learn's, the score lies inside its CI, at least one label per comment).
 - Found one flaw while running it: a helper named `_f1_from_counts` was not imported by `from evaluation import *` (AI_AUDIT.md, flaw 2). It was renamed.
 - The team reviewed the expected labels of the robustness suite on 2026-12-08 and kept them unchanged.
+
+
+## Entry 4 
+
+- **Author:** Luca PERKINS
+- **Date:** 2026-11-25
+- **Tool / model:** Claude (Anthropic)
+- **Goal:** check the text representation of the baseline (`03_baseline.ipynb`) before the final submission. High-stakes because the default `TfidfVectorizer` silently drops "!", "?", one-letter words such as "I" and capitals, which carry emotion (EDA: 81% of curiosity comments contain a "?"), and because a vectorizer fitted on all the data would leak validation and test vocabulary.
+
+**Prompt (verbatim):**
+
+```
+I'm using TfidfVectorizer on Reddit comments for emotion classification. The default settings drop "!", "?", the word "I" and capitals, but those carry emotion. What token_pattern keeps 1-letter words and punctuation? Explain the regex.
+```
+
+**Constraints given to the model:**
+- Data schema: short English Reddit comments, emojis already converted to text (`:face_with_tears_of_joy:`); 28 emotion labels.
+- Statistical assumptions: punctuation, one-letter words and capitals are informative features and must be kept.
+- Leakage guardrails: the vectorizer stays inside a scikit-learn `Pipeline`, fitted on train only and refitted on each cross-validation fold; validation and test never build the vocabulary.
+- Fallback / what to do when unsure: ask for an explanation of each part of the regex, so it can be checked by hand on example sentences.
+
+**What we kept, what we rejected:**
+- Kept: `token_pattern = r"(?u)\b\w+\b|[^\w\s]"` with `lowercase = False`, the setting already used in notebooks 03 and 05.
+- Rejected: the default pattern `r"(?u)\b\w\w+\b"` and `lowercase = True`, which drop exactly the cues we want.
+
+**How we verified the output:**
+- Each part of the regex checked against the answer: `\b\w+\b` = words of 1+ characters (the default `\w\w+` needs 2, which drops "I"), `[^\w\s]` = one punctuation character, `(?u)` = Unicode, `lowercase = False` keeps capitals.
+- Section 3 of `03_baseline.ipynb` prints the vocabulary on "WHY would you do that?!" and "I am SO happy!!! :face_with_tears_of_joy: lol": ours adds `!`, `?`, `:`, `I`, `SO`, `WHY`.
+- The learned weights confirm the features are used: "?" is the top word for curiosity, "lol / haha" for amusement.
