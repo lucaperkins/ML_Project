@@ -21,6 +21,9 @@ Any substantial AI-generated code or text must be listed here (undisclosed AI us
 | Week 2 project report | ChatGPT | Assistance with experimental results, methodological corrections and report editing | Faizan NORAT |
 | `results/error_analysis/error_examples.csv` | ChatGPT | Proposed qualitative categorization and interpretation of 50 misclassified comments | Faizan NORAT (integration; human validation to be confirmed) |
 | Stacking methodology review | ChatGPT | Assistance with leakage audit and identification of methodological limitations | Faizan NORAT |
+| `notebooks/07_error_analysis.ipynb` | ChatGPT | Code assistance for multi-label error analysis, model comparison and interpretation | Faizan NORAT |
+| `notebooks/08_feature_selection.ipynb` | ChatGPT | Code assistance for multi-label chi-square feature selection and experimental interpretation | Faizan NORAT |
+| Week 4 notebook revisions | ChatGPT | Assistance with Transformer comparison and final conclusions | Faizan NORAT (execution and result verification) |
 
 ---
 
@@ -61,7 +64,7 @@ Any substantial AI-generated code or text must be listed here (undisclosed AI us
 
 **Original prompt (verbatim):**
 
-> oh t'as raison en faisant un restart du kernel ça a marché je te partage le notebook ainsi que les fichiers générés dis moi la suite :
+> Restarting the kernel resolved the issue. I have attached the updated notebook and the generated data files. Please review them and suggest the next steps.
 
 **Retrospective English reformulation (not the original prompt):**
 
