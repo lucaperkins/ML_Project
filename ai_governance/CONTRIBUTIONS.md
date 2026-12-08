@@ -7,7 +7,7 @@ One owner per module (the brief requires 1 owner per student), plus a second mem
 | 1. Data & EDA (loading, quality, duplicates, data preparation, error analysis, feature selection and documentation of choices) | Faizan NORAT | Océane de Gentile | `notebooks/01_eda_simple.ipynb`, `notebooks/07_error_analysis.ipynb`, `notebooks/08_feature_selection.ipynb`, `results/error_analysis/`, `results/feature_selection/` |
 | 2. Baselines & AutoML (TF-IDF, logistic regression, SVM, cross-validation, thresholds, grid search on trees, ensembles) | Luca PERKINS | Faizan NORAT (data preparation) | `notebooks/03_baseline.ipynb`, `notebooks/05_ensembles.ipynb`, `results/baselines/`, `results/ensembles/` |
 | 3. Transformer & improvements (BERT-type fine-tuning, imbalance, comparison with classical models) | Océane de Gentile | Luca PERKINS (comparative experiments) | `notebooks/04_transformer.ipynb`, `notebooks/06_transformer_training.ipynb`, `results/transformer/`, `requirements-colab.txt` ||
-| 4. Evaluation & demo (metrics, Ekman/sentiment groupings, error analysis, demo, report coordination) | Myriam SAAID | everyone (report) | |
+| 4. Evaluation & demo (metrics, Ekman/sentiment groupings, error analysis, demo, report coordination) | Myriam SAAID | everyone (report) | `src/evaluation.py`, `src/robustness_suite.csv`, `notebooks/02_evaluation_tools.ipynb`, `notebooks/09_evaluation.ipynb`, `results/evaluation/` |
 
 ## Shared work
 

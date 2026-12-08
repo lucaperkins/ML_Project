@@ -155,3 +155,36 @@ I am responsible for module 3 (transformer) of a multi-label emotion classificat
 - Memorisation of 64 train comments: loss from 0.70 to 0.030, so the model and the optimisation work.
 - Saved and reloaded model: identical predictions, `[NAME]` token and multi-label configuration kept.
 
+
+## Entry 3
+
+- **Author:** Myriam SAAID
+- **Date:** 2026-11-25
+- **Tool / model:** Claude
+- **Goal:** Build the shared evaluation tools of module 4 (`src/evaluation.py`), a first draft of the robustness suite (`src/robustness_suite.csv`) and a notebook that checks the functions (`notebooks/02_evaluation_tools.ipynb`). High-stakes because every model of the team is scored with these functions: an error in the F1, the bootstrap or the thresholds would make all the comparisons of the project wrong.
+
+**Original prompts (verbatim, in French):**
+
+After Claude had described the module allocation from the repository (module 4: metrics, Ekman/sentiment groupings, error analysis, demo, report coordination):
+
+> est ce que tu peux fair ema partie
+
+Follow-up, after Claude had also computed trivial references and edited shared files:
+
+> tu as fais uniquement la partie de myriam on ets d'accord
+
+**Constraints given to the model:**
+- Data schema: the cleaned parquet splits of `01_eda_simple.ipynb` (`labels_28`, `labels_ekman`, `labels_sentiment`), 28 labels in the official GoEmotions order, Ekman and sentiment mappings from the GoEmotions repository. My first prompt was short: these constraints came from the repository and the project specification, which Claude had read before.
+- Statistical assumptions: multi-label task with strong imbalance, so macro-F1 as the main metric, per-label thresholds, bootstrap confidence intervals and a paired bootstrap to compare models.
+- Leakage guardrails: thresholds and calibration tuned on validation only; the test set used once, for the final evaluation.
+- Scope: only module 4. Nothing from the other modules, and no change to shared files.
+
+**What we kept, what we rejected:**
+- Kept: `src/evaluation.py` (metrics, bootstrap CI, paired bootstrap, per-label thresholds with at least one label per comment, regrouping at the three levels, calibration), the notebook of checks, and the robustness suite.
+- Rejected: the trivial references (always `neutral`, most frequent label, random), which belong to module 2 (Luca), and Claude's edits to the README and the governance files. I asked Claude to remove them.
+- Corrected: some expected labels of the robustness suite listed 3 or 4 acceptable emotions, which made the test too lenient, and used `neutral` as a safe fallback for negations. They were tightened.
+
+**How we verified the output:**
+- Ran `02_evaluation_tools.ipynb` end to end on the real data: the five `assert` checks pass (regrouping matches notebook 01, a perfect model scores 1, our bootstrap F1 equals scikit-learn's, the score lies inside its CI, at least one label per comment).
+- Found one flaw while running it: a helper named `_f1_from_counts` was not imported by `from evaluation import *` (AI_AUDIT.md, flaw 2). It was renamed.
+- The team reviewed the expected labels of the robustness suite on 2026-12-08 and kept them unchanged.
