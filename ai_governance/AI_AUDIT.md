@@ -68,37 +68,16 @@ Typical categories from the rubric: data leakage, wrong metric for imbalanced da
 - **Fix:** `df["text_raw"].apply(lambda t: re.search(r"([A-Za-z])\1{3,}", t) is not None)`, with a comment explaining why `str.contains` is not used.
 - **Impact:** no metric change; the notebook runs with the pinned versions of `requirements.txt`.
 
-### Flaw 6 — Annotation file overwritten on rerun
+## Flaw 6 – Annotation file overwritten on rerun
 
-**Author:** Faizan NORAT
-**AI tool:** ChatGPT
-**Week:** 3
-
-**Problem:**
-The initial AI-generated qualitative error analysis
-code recreated error_examples.csv every time the
-notebook was executed.
-
-**Risk:**
-Running all cells after annotating the comments
-could overwrite the existing annotations.
-
-**Correction:**
-An os.path.exists() condition was added to preserve
-the existing annotation file.
-
-An empty-data condition was also added to prevent
-plotting errors when no annotations are available.
-
-**Verification:**
-The notebook was executed again, and the existing
-50 annotations were preserved.
-
-**Lesson learned:**
-AI-generated file export operations must be checked
-for unintended overwriting and reproducibility issues.
-
----
+- **Found by:** Faizan NORAT
+- **Date:** 2026-11-27
+- **Where:** `notebooks/07_error_analysis.ipynb`, qualitative error analysis
+- **What the AI produced:** Code that recreated `error_examples.csv` every time the notebook was executed.
+- **Why it is wrong:** Rerunning the notebook could overwrite the existing qualitative annotations.
+- **How we detected it:** Review of the file export logic and its behaviour during notebook execution.
+- **Fix:** Added an `os.path.exists()` condition to preserve the existing CSV file, and a check to avoid plotting empty annotations.
+- **Impact:** The notebook was executed again and the 50 existing annotations were preserved.
 
 ## Flaw 7 – Random forest configuration that runs out of memory
 
