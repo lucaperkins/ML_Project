@@ -22,19 +22,32 @@ The GoEmotions simplified splits are downloaded automatically with `datasets.loa
 
 ## How to run
 
-Run the notebooks from the `notebooks/` folder, in order. All paths are relative to the project root.
+Run the notebooks from the `notebooks/` folder. All paths are relative to the project root. Run `01` first: it creates `data/processed/`, which every other notebook reads. The saved model outputs in `results/` are committed, so any later notebook can also be run on its own. The table follows the order in which the results were produced.
 
-| Notebook | Content | Outputs |
-|---|---|---|
-| `00_data_check.ipynb` | Loading sanity check | – |
-| `01_eda_simple.ipynb` | EDA (label counts, labels per comment, length, frequent words, duplicates) and data preparation | `results/eda_simple/`, `data/processed/` |
+| Notebook | Module | Content | Outputs |
+|---|---|---|---|
+| `00_data_check.ipynb` | 1 | Loading sanity check | – |
+| `01_eda_simple.ipynb` | 1 | EDA and data preparation (cleaning, duplicates, three label levels) | `results/eda_simple/`, `data/processed/` |
+| `02_evaluation_tools.ipynb` | 4 | Checks of the shared metrics in `src/evaluation.py` | – |
+| `03_baseline.ipynb` | 2 | Trivial references, TF-IDF + logistic regression / SVM, AutoML grid search, cross-fitted thresholds | `results/baselines/` |
+| `04_transformer.ipynb` | 3 | Transformer pipeline checks: tokenizer, token length, smoke test | `results/transformer/` |
+| `06_transformer_training.ipynb` | 3 | DistilBERT fine-tuning, 3 seeds, weighted loss | `results/transformer/` |
+| `05_ensembles.ipynb` | 2 | Grid search on trees, soft voting, bagging, stacking, transformer + classical models | `results/ensembles/` |
+| `07_error_analysis.ipynb` | 1 | False positives and negatives, confusions, qualitative analysis of 50 comments | `results/error_analysis/` |
+| `08_feature_selection.ipynb` | 1 | Chi-square feature selection on the baseline | `results/feature_selection/` |
+| `09_evaluation.ipynb` | 4 | The four main models on validation: three levels, calibration, robustness suite | `results/evaluation/` |
+| `10_final_test_evaluation.ipynb` | 2 | Single final evaluation on the test set | `results/final_test/` |
+
+Notebooks `03` and `05` take about 5 and 10 minutes on a laptop. Notebooks `04` and `06` run on Google Colab with a GPU (Runtime > Change runtime type > T4 GPU), with the extra packages of `requirements-colab.txt`. Upload `data/processed/` to Colab first. Notebook `05` section 8 reads the transformer outputs saved by `06`.
 
 ## Structure
 
 ```
 ├── requirements.txt          pinned dependencies
+├── requirements-colab.txt    extra pinned dependencies for the transformer notebooks (Colab)
+├── src/                      shared evaluation functions and robustness suite
 ├── notebooks/                analysis and modelling notebooks
-├── results/                  figures, tables and findings produced by the notebooks
+├── results/                  figures, tables and model outputs produced by the notebooks
 ├── report/                   Report_Group_XX.pdf (+ LaTeX sources)
 └── ai_governance/
     ├── CONTRIBUTIONS.md      ownership matrix
