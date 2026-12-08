@@ -13,6 +13,7 @@ Any substantial AI-generated code or text must be listed here (undisclosed AI us
 | `README.md`, `requirements.txt`, `ai_governance/` templates | Claude | Structure and text | |
 | Project specification (week 1) | Claude | First draft | |
 | `notebooks/04_transformer.ipynb` (steps 1 and 2) | Claude | Code and explanations | Océane de Gentile (run, checked, findings written) |
+| `notebooks/06_transformer_training.ipynb` | Claude | Code and explanations | Océane de Gentile (run, checked, findings written) |
 | `src/evaluation.py`, `src/robustness_suite.csv`, `notebooks/02_evaluation_tools.ipynb` | Claude | Code and first draft of the test messages | Myriam SAAID |
 ---
 | `notebooks/01_eda_simple.ipynb` – Sections 12.1, 12.2 and Parquet checks | ChatGPT | Suggested verification code and interpretation | Faizan NORAT |
@@ -119,4 +120,35 @@ The results on the previous lowercase-only pipeline showed that (the current emo
 
 ## Entry 2
 
-_(To be completed)_
+- **Author:** Océane de Gentile
+- **Date:** 2026-11-25
+- **Tool / model:** Claude
+- **Goal:** Build and test the training pipeline of the transformer (module 3) before the real training of week 3. High-stakes because a multi-label model is easy to get silently wrong (softmax instead of sigmoids, argmax instead of thresholds), and because the transformer must use exactly the same data and labels as the baseline, without touching the test set.
+
+**Original prompts :**
+
+I am responsible for module 3 (transformer) of a multi-label emotion classification project on GoEmotions (28 labels: 27 emotions plus neutral). Help me build the training pipeline step by step, on Google Colab with a T4 GPU, so that I can explain every line at the oral defense.
+
+- Data: use only the cleaned parquet splits of `01_eda_simple.ipynb` (columns `text`, `labels_28`, `labels_ekman`, `labels_sentiment`), with the label order of `LABELS_28` in `src/evaluation.py`, exactly as the baseline.
+- Model: a BERT-type model small enough for a free GPU. The task is multi-label: use one sigmoid per label with binary cross-entropy, never softmax or argmax.
+- Leakage: fit everything on train only; tune decision thresholds on validation only; never load predictions or scores from the test set before the final evaluation.
+- Before any real training, run a smoke test on a small train sample and check it: expected loss before training, comparison with a naive model that predicts the label frequencies, a memorisation test, and save and reload.
+- Do not present an explanation as proven: when a claim can be checked (for example on the tokenizer), show the check. If something does not work, say so instead of hiding it.
+
+**Constraints given to the model (in the conversation, before and during step 2):**
+- Data schema: the parquet splits of `01_eda_simple.ipynb` (columns `text`, `labels_28`, `labels_ekman`, `labels_sentiment`); 28 labels in the official GoEmotions order, identical to the baseline; multi-hot targets as float32.
+- Statistical assumptions: multi-label task (16.5% of train comments have several labels), so one sigmoid per label with binary cross-entropy, never softmax or argmax; strong imbalance, so macro-F1 as the main metric.
+- Leakage guardrails: same splits as the baseline; thresholds tuned on validation only; the test set is never used before the final evaluation; the smoke test only uses train and validation samples.
+- Fallback / what to do when unsure: run checks instead of trusting explanations (expected loss before training, comparison with a naive model, memorisation test), and report what does not work.
+
+**What we kept, what we rejected:**
+- Kept: the hand-written PyTorch training loop rather than the Hugging Face `Trainer`, so that every line can be explained at the oral defense; `[NAME]` and `[RELIGION]` added as special tokens; `MAX_LEN` = 64 with dynamic padding.
+- Rejected / corrected: the first justification of the cased model ("cased keeps capital letters, so the signal is kept"), which our tokenization test proved only half true (AI_AUDIT.md, flaw 1).
+- Added after reading the results: the loss decreased but macro-F1 stayed at 0, so a decreasing loss alone could not be trusted. We added a comparison with a naive model that predicts the label frequencies (0.15), which showed that after the smoke test the model (0.165) had only learned that emotions are rare. We also added a memorisation test on train comments only, not validation, to avoid any leakage even in a throwaway check.
+
+**How we verified the output:**
+- Loss before training = 0.693 = ln 2, as expected for 28 independent sigmoids.
+- Training loss compared with the naive model, and ROC AUC per label: mean 0.523, with curiosity and gratitude at 0.74, which also shows that texts and labels are aligned.
+- Memorisation of 64 train comments: loss from 0.70 to 0.030, so the model and the optimisation work.
+- Saved and reloaded model: identical predictions, `[NAME]` token and multi-label configuration kept.
+
