@@ -1,0 +1,330 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{figures/}}
+\setlist{itemsep=2pt, topsep=4pt}
+\captionsetup{font=small, labelfont=bf}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{#1}}
+
+\title{\textbf{GoEmotions: Fine-Grained Emotion Classification of Reddit Comments}\\[4pt]
+\large Final Report -- Machine Learning Project}
+\author{Luca PERKINS \and Faizan NORAT \and Océane de GENTILE \and Myriam SAAID\\[2pt]
+\small ESILV, DIA major \quad--\quad \url{https://github.com/lucaperkins/ML_Project}}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent We predict 27 emotions plus neutral in short English Reddit comments (GoEmotions, a multi-label and strongly imbalanced task). A TF-IDF logistic regression baseline reaches a macro-F1 of 0.443 on the test set. A fine-tuned DistilBERT with a weighted loss reaches 0.524, and our final model, the average of the transformer and the baseline, reaches 0.522 [0.495, 0.545], a gain of +0.079 [0.062, 0.096] over the baseline. Scores rise when emotions are grouped (0.627 on the 6 Ekman emotions, 0.694 on sentiment). The transformer reads negation better than the bag-of-words models, but no model detects sarcasm, and the transformer is overconfident unless its probabilities are recalibrated. All choices were made on validation; the test set was used once.
+\end{abstract}
+
+% ------------------------------------------------------------------
+\section{Context and problem}
+
+Platforms that receive free-text messages (support tickets, reviews, community posts) want to know how their users feel, and a positive/negative label is too coarse: anger, disappointment and confusion call for different responses. Fine-grained emotion detection can tell them apart.
+
+\textbf{Main question.} How well can a model predict 27 fine-grained emotions in short Reddit comments, and how much does a fine-tuned transformer improve over a simple linear baseline?
+\begin{enumerate}
+  \item How well can emotions be predicted when the task is multi-label, imbalanced and based on subjective labels?
+  \item How does performance change when the emotions are grouped into the 6 Ekman emotions, then into 3 sentiment groups?
+  \item Where do the models fail, and are their confidence scores trustworthy enough to show to a user?
+\end{enumerate}
+
+Two limits frame the project. The data are Reddit comments, so results may not transfer to other kinds of messages. And a model only detects linguistic cues: it does not know how a person feels and must never be presented as a psychological diagnosis.
+
+% ------------------------------------------------------------------
+\section{Dataset and preparation}
+
+\subsection{GoEmotions}
+GoEmotions \cite{demszky2020} contains 58,009 English Reddit comments labelled with 27 emotions or neutral by 3 to 5 raters. We use the simplified version on Hugging Face (Apache-2.0): 43,410 train, 5,426 validation and 5,427 test comments, with 83\% of comments carrying one label and 15\% two.
+
+The data are strongly imbalanced (Figure~\ref{fig:labels}): neutral is on 32.8\% of train comments, and admiration (4,130 comments) is 54 times more frequent than grief (77). Labels are subjective: inter-rater agreement is lowest for grief and nervousness \cite{demszky2020}. Strong lexical cues exist: 81\% of curiosity comments contain a question mark, and ``thanks'' marks gratitude.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.72\linewidth]{label_counts.png}
+  \caption{Number of train comments per label: a long tail of rare emotions.}
+  \label{fig:labels}
+\end{figure}
+
+\subsection{Preparation (\code{01\_eda\_simple.ipynb})}
+The same cleaning is applied to the three splits, so every model reads exactly the same texts.
+\begin{itemize}
+  \item \textbf{Emojis} are converted to text (e.g.\ \code{:face\_with\_tears\_of\_joy:}), because the transformer tokenizer turned them into \code{[UNK]}.
+  \item \textbf{Repeated letters} beyond three are shortened (``OHHHHHH'' $\rightarrow$ ``OHHH''), keeping an intensity cue. Both steps changed 1,212 train, 153 validation and 158 test texts.
+  \item \textbf{Duplicates} inside train are merged, keeping the union of their labels (43,410 $\rightarrow$ 43,188 rows). Validation and test texts already seen in train are removed, as are test texts seen in validation.
+  \item \textbf{Kept unchanged}: case, punctuation and the \code{[NAME]}/\code{[RELIGION]} placeholders, because capitals and punctuation carry emotion.
+\end{itemize}
+
+\begin{table}[H]
+  \centering\small
+  \begin{tabular}{lrrl}
+    \toprule
+    Split & Official & After preparation & Removed \\
+    \midrule
+    Train & 43,410 & 43,188 & 222 duplicates merged \\
+    Validation & 5,426 & 5,377 & 49 texts seen in train \\
+    Test & 5,427 & 5,379 & 48 texts seen in train or validation \\
+    \bottomrule
+  \end{tabular}
+  \caption{Split sizes. Our test set differs slightly from the paper's, so comparisons with it are approximate.}
+\end{table}
+
+\textbf{Three label levels.} With the official GoEmotions mappings, the 28 labels are also grouped into the 6 Ekman emotions (anger, disgust, fear, joy, sadness, surprise) plus neutral, and into 3 sentiment groups (positive, negative, ambiguous) plus neutral. A comment belongs to a group when one of its emotions does, so every level stays multi-label.
+
+% ------------------------------------------------------------------
+\section{Machine learning task and evaluation protocol}
+
+\textbf{Task.} Multi-label text classification: the input is one comment, the output one probability per label (28 sigmoids). A label is predicted when its probability passes a per-label threshold.
+
+\textbf{Protocol} (shared functions in \code{src/evaluation.py}, checked in \code{02\_evaluation\_tools.ipynb}). Every model is scored with the same code, so the comparisons are fair.
+\begin{itemize}
+  \item \textbf{Metric.} Macro-F1 is the primary metric: it gives the same weight to every emotion, rare ones included. Always predicting neutral reaches a micro-F1 of 0.30 but a macro-F1 of only 0.018, which shows why accuracy-like metrics mislead here. Micro-F1, exact match and per-label F1 complete it.
+  \item \textbf{Thresholds.} One threshold per label, chosen on validation over a grid from 0.05 to 0.95, with at least one label per comment. Validation scores are \emph{cross-fitted}: thresholds are tuned on one half of validation and applied to the other, then the halves are swapped.
+  \item \textbf{Uncertainty.} Bootstrap 95\% confidence intervals (1,000 resamples of the comments). Two models are compared with a \emph{paired} bootstrap on the same resamples, which is more precise than checking whether two intervals overlap.
+  \item \textbf{Leakage rule.} Vectorizers and models are fitted on train; thresholds, calibration and model choices use validation only; the test set is used once, at the end (Section~\ref{sec:test}).
+\end{itemize}
+The functions are verified by assertions: regrouping the true labels reproduces the prepared Ekman and sentiment labels, a perfect model scores 1, and our fast bootstrap F1 equals scikit-learn's.
+
+% ------------------------------------------------------------------
+\section{Baseline (\code{03\_baseline.ipynb})}
+
+\textbf{Features.} TF-IDF on words, with \code{lowercase = False} and a token pattern that keeps every punctuation character, because ``?'' and ``!'' and capitals carry emotion. The vectorizer sits inside a scikit-learn \code{Pipeline}, so it is refitted on each training fold.
+
+\textbf{AutoML v0.1.} A grid search compared 18 settings with 3-fold cross-validation on train (logistic regression, calibrated linear SVM, naive Bayes; regularisation, class weights, 1- or 1--2-grams), selected on macro average precision, which does not depend on a threshold. The best setting is a one-vs-rest logistic regression, $C = 4$, word unigrams, no class weight.
+
+\begin{table}[H]
+  \centering\small
+  \begin{tabularx}{\linewidth}{Ycc}
+    \toprule
+    Model (validation) & Macro-F1 [95\% CI] & Micro-F1 \\
+    \midrule
+    Always neutral & 0.018 & 0.301 \\
+    Random by label frequency & 0.044 & 0.130 \\
+    TF-IDF + linear SVM, tuned thresholds & 0.465 [0.446, 0.481] & 0.528 \\
+    Character TF-IDF + logistic regression, tuned thresholds & 0.468 [0.449, 0.485] & 0.523 \\
+    AutoML best, threshold 0.5 & 0.384 [0.365, 0.400] & 0.543 \\
+    \textbf{AutoML best, tuned thresholds (retained baseline)} & \textbf{0.477 [0.456, 0.495]} & 0.521 \\
+    \bottomrule
+  \end{tabularx}
+  \caption{Baseline results on validation (cross-fitted thresholds).}
+\end{table}
+
+Tuning one threshold per label is essential: the retained model goes from 0.384 at a fixed threshold of 0.5 to 0.477, with thresholds from 0.06 (remorse, pride) to 0.41 (gratitude). The largest weights are sensible cues (``thanks'' for gratitude, ``lol'' for amusement, ``?'' for curiosity), which confirms that keeping punctuation pays off. The easiest labels have explicit cue words (gratitude 0.91, love 0.77); the hardest do not (excitement, disappointment and relief around 0.20). F1 is only weakly related to training support (Spearman 0.20): approval has 2,938 examples but an F1 of 0.29.
+
+% ------------------------------------------------------------------
+\section{Ensembles and feature selection}
+
+\subsection{Grid search, bagging, voting and stacking (\code{05\_ensembles.ipynb})}
+Cross-validations use multi-label stratified folds, which keep rare labels balanced across folds. A fully grown decision tree memorises train (average precision 1.00 on train, 0.14 in cross-validation); the best tree reaches only 0.337, and bagging it into a random forest raises this to 0.447. Four base models were then combined: word and character logistic regressions, a calibrated SVM and the forest.
+
+\begin{table}[H]
+  \centering\small
+  \begin{tabular}{lccc}
+    \toprule
+    Model (validation) & Macro-F1 [95\% CI] & Gain vs baseline [95\% CI] & Size (MB) \\
+    \midrule
+    Decision tree & 0.337 [0.321, 0.353] & $-0.140$ & 2 \\
+    Random forest & 0.447 [0.426, 0.464] & $-0.030$ & 120 \\
+    Baseline (logistic regression) & 0.477 [0.456, 0.495] & -- & 4 \\
+    Bagging of logistic regressions & 0.476 [0.454, 0.494] & $-0.001$ [$-0.011$, 0.009] & 69 \\
+    Stacking & 0.484 [0.463, 0.501] & $+0.006$ [$-0.009$, 0.021] & 191 \\
+    \textbf{Soft voting (4 models)} & \textbf{0.495 [0.474, 0.512]} & $+0.018$ [0.007, 0.028] & 191 \\
+    \bottomrule
+  \end{tabular}
+  \caption{Classical models and ensembles on validation.}
+\end{table}
+
+Bagging only helps models with variance (tree $\rightarrow$ forest), not the regularised logistic regression. Soft voting is the only classical model significantly better than the baseline: the forest is weak alone but makes different errors (0.488 without it, 0.495 with it). Stacking does not beat voting: its meta-model learns $28 \times 112$ weights and adds variance. The vote costs about 15 times more inference time and 50 times more memory than the baseline, for +0.018.
+
+\subsection{Feature selection (\code{08\_feature\_selection.ipynb})}
+A multi-label chi-square selection, fitted inside the pipeline on train only, keeps the words with the highest score over the 28 labels. Keeping 5,000 words ($-67\%$ of the 15,265) gives 0.482 against 0.477; 1,000 words drops to 0.474. The gain is within the confidence interval and the number of words was chosen on validation, so we read it as ``two thirds of the vocabulary can be removed without loss'', not as an improvement.
+
+% ------------------------------------------------------------------
+\section{Transformer}
+Notebooks \code{04\_transformer.ipynb} (pipeline) and \code{06\_transformer\_training.ipynb} (training).
+
+
+\textbf{Model.} \code{distilbert-base-cased} \cite{sanh2019} fine-tuned on a free Colab T4 GPU (about 6 minutes per run), with one sigmoid per label and binary cross-entropy (never softmax), 4 epochs, best epoch kept on validation. \code{MAX\_LEN} = 64 truncates only 0.03\% of comments; \code{[NAME]} and \code{[RELIGION]} are added as special tokens.
+
+\textbf{Pipeline checks before training.} The loss before training is 0.693 = $\ln 2$, as expected for independent sigmoids. A first epoch on 2,000 comments reached 0.165, close to a naive model predicting label frequencies (0.15): a decreasing loss alone did not prove learning. The model memorises 64 comments (loss 0.70 $\rightarrow$ 0.03), and saving and reloading gives identical predictions.
+
+\textbf{Experiments} (validation macro-F1, Figure~\ref{fig:runs}).
+\begin{itemize}
+  \item Learning rate: 0.485 at $2\times10^{-5}$, 0.504 at $3\times10^{-5}$, 0.508 at $5\times10^{-5}$ (kept).
+  \item Cased vs uncased: 0.508 vs 0.503, within the variation between seeds.
+  \item \textbf{Weighted loss} (square-root positive class weights for rare emotions): the main gain. Over 3 seeds, 0.522 $\pm$ 0.005 with weights against 0.506 $\pm$ 0.003 without; every weighted seed beats every unweighted one.
+\end{itemize}
+The final transformer averages the 3 weighted seeds: 0.524 [0.503, 0.541] on validation, +0.047 [0.029, 0.066] over the baseline. Its largest gains are on emotions expressed without a fixed word: caring, disappointment and disapproval (+0.14 each).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.75\linewidth]{transformer_runs_macro_f1.png}
+  \caption{Validation macro-F1 of the transformer runs.}
+  \label{fig:runs}
+\end{figure}
+
+\textbf{Transformer + baseline.} Averaging the probabilities of the transformer and of the logistic regression gave 0.538 [0.518, 0.555] on validation, +0.014 [0.002, 0.028] over the transformer alone, for only 4 MB more. Adding the whole soft vote brought nothing more (0.536). This combination was chosen as the final model \emph{before} the test set was used.
+
+% ------------------------------------------------------------------
+\section{Evaluation on validation (\code{09\_evaluation.ipynb})}
+
+\begin{table}[H]
+  \centering\small
+  \begin{tabular}{lccc}
+    \toprule
+    Model (validation) & 28 labels & Ekman (6 + neutral) & Sentiment (3 + neutral) \\
+    \midrule
+    Baseline & 0.477 [0.456, 0.495] & 0.546 & 0.615 \\
+    Soft vote & 0.495 [0.474, 0.512] & 0.569 & 0.641 \\
+    Transformer & 0.524 [0.503, 0.541] & 0.616 & 0.691 \\
+    Transformer + baseline & 0.538 [0.518, 0.555] & 0.629 & 0.692 \\
+    \bottomrule
+  \end{tabular}
+  \caption{Validation macro-F1 at the three label levels. Every step is significant in the paired bootstrap.}
+\end{table}
+
+The gap between the transformer and the baseline grows when emotions are grouped (+0.05 on 28 labels, +0.08 on sentiment): the transformer reads the polarity of a sentence much better, even when it still confuses close emotions.
+
+\textbf{Calibration.} A model is well calibrated when its probabilities match observed frequencies. The baseline is (expected calibration error, ECE, 0.008), but the transformer is overconfident (ECE 0.039): when it predicts 0.85 for admiration, admiration is right about 70\% of the time, an expected effect of the weighted loss. Isotonic recalibration, cross-fitted on validation, brings every model to an ECE of about 0.004. It keeps the order of the scores, so it does not change the F1; it matters if probabilities are shown to a user.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\linewidth]{reliability_diagrams.png}
+  \caption{Reliability diagrams on validation (neutral, admiration, anger). The diagonal is perfect calibration.}
+\end{figure}
+
+\textbf{Robustness suite.} 32 hand-written messages in six categories, with expected labels reviewed by the team. A message is a hit when at least one expected label is predicted.
+
+\begin{table}[H]
+  \centering\small
+  \begin{tabular}{lcccc}
+    \toprule
+    Category (messages) & Baseline & Soft vote & Transformer & Transformer + baseline \\
+    \midrule
+    Clear, mixed, neutral facts (12) & 1.00 & 1.00 & 1.00 & 1.00 \\
+    Very short texts (7) & 1.00 & 1.00 & 0.86 & 1.00 \\
+    Negation (7) & 0.29 & 0.29 & 0.57 & 0.57 \\
+    Sarcasm (6) & 0.00 & 0.00 & 0.00 & 0.00 \\
+    \midrule
+    All (32) & 0.66 & 0.66 & 0.69 & 0.72 \\
+    \bottomrule
+  \end{tabular}
+  \caption{Hit rates on the robustness suite.}
+\end{table}
+
+The transformer reads negations such as ``I am not happy with this at all'', where the bag-of-words models only see ``happy''. Sarcasm defeats every model: ``Wow, thanks for nothing.'' is read as gratitude, because the models follow the literal words. With 2 to 7 messages per category the Wilson intervals are very wide, so these results show failure modes rather than measure rates.
+
+% ------------------------------------------------------------------
+\section{Error analysis (\code{07\_error\_analysis.ipynb})}
+
+\begin{itemize}
+  \item \textbf{Neutral is over-predicted} by the baseline (1,312 false positives, 350 false negatives). The most frequent errors replace approval (121), disapproval (110) and annoyance (100) by neutral.
+  \item \textbf{Close emotions are confused}: disapproval, annoyance and approval; anger and annoyance; confusion and curiosity (Figure~\ref{fig:confusion}). Rare emotions are the most often missed (excitement 84\%, relief 83\%, realization 80\%).
+  \item \textbf{Soft voting} corrects 450 comments misclassified by the baseline and introduces 253 new errors, a net gain of 197, and improves F1 on 22 of the 28 emotions.
+  \item \textbf{Qualitative review} of 50 misclassified comments (AI-assisted categories, subjective and on a small sample): ambiguity 26\%, multi-label difficulty 20\%, implicit emotion 16\%, annotation uncertainty 14\%, missing context 14\%, negation 8\%. Many errors come from the task itself (subjective labels, comments read without their thread), not only from the models.
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.7\linewidth]{normalized_confusion.png}
+  \caption{Normalised confusion between labels for the baseline (validation).}
+  \label{fig:confusion}
+\end{figure}
+
+% ------------------------------------------------------------------
+\section{Final evaluation on the test set}
+\label{sec:test}
+Notebook \code{10\_final\_test\_evaluation.ipynb}.
+
+
+The four models were scored \textbf{once} on the 5,379 test comments, with the thresholds tuned on the whole validation set. No threshold, hyperparameter or model choice depends on the test labels.
+
+\begin{table}[H]
+  \centering\small
+  \begin{tabular}{lcccc}
+    \toprule
+    Model (test) & 28 labels [95\% CI] & Ekman & Sentiment & 28 labels (val.) \\
+    \midrule
+    Baseline & 0.443 [0.419, 0.463] & 0.546 & 0.626 & 0.477 \\
+    Soft vote & 0.458 [0.437, 0.477] & 0.569 & 0.646 & 0.495 \\
+    Transformer & 0.524 [0.494, 0.546] & 0.632 & 0.702 & 0.524 \\
+    \textbf{Transformer + baseline (final)} & \textbf{0.522 [0.495, 0.545]} & \textbf{0.627} & \textbf{0.694} & 0.538 \\
+    \bottomrule
+  \end{tabular}
+  \caption{Test macro-F1 at the three label levels.}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.8\linewidth]{test_macro_f1_by_level.png}
+  \caption{Test macro-F1 with 95\% CI at the three label levels.}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{The ranking holds.} The transformer models are far ahead of the classical ones (final model vs baseline +0.079 [0.062, 0.096]; transformer vs soft vote +0.067 [0.042, 0.089]), and the soft vote still beats the baseline (+0.015 [0.006, 0.025]).
+  \item \textbf{Adding the baseline no longer helps on test} ($-0.002$ [$-0.023$, 0.015]). Its small validation gain was noise. We keep the model chosen before the test, but the honest conclusion is that the transformer alone and the combination are equivalent; the combination is only better calibrated (Brier 0.0242 vs 0.0305, ECE 0.021 vs 0.040).
+  \item \textbf{No overfitting to validation for the transformers}: their scores change by $-0.016$ to $+0.017$ between validation and test. The classical models lose about 0.035 on 28 labels but not at the grouped levels; the drop comes from rare emotions (grief: 13 validation and 5 test examples).
+  \item \textbf{Per emotion} (Figure~\ref{fig:perlabel}), the final model beats the baseline on all 28 emotions. The hardest remain realization, nervousness, disappointment and grief (F1 $\leq$ 0.33).
+  \item \textbf{Comparison with the paper.} BERT-base reached 0.46 on 28 labels and 0.64 on Ekman \cite{demszky2020}; our final model reaches 0.522 and 0.627, on a slightly different (cleaned) test set, so the comparison is approximate.
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.62\linewidth]{test_per_label_f1.png}
+  \caption{Test F1 per emotion, baseline vs final model.}
+  \label{fig:perlabel}
+\end{figure}
+
+% ------------------------------------------------------------------
+\section{Responsible use of AI}
+
+AI assistants (Claude, ChatGPT) were used for code and text, and every use is declared in \code{ai\_governance/PROMPT\_LOG.md}, with the reviewer of each file. Detailed interactions record the verbatim prompts, the constraints given (data schema, leakage guardrails) and how outputs were checked. \code{AI\_AUDIT.md} documents seven errors made by the AI and caught by the team, for example:
+\begin{itemize}
+  \item a tokenizer justification (``cased keeps capitals'') that a test proved only half true: ``WHY'' is split into meaningless pieces;
+  \item an evaluation helper named with a leading underscore, skipped by \code{import *}, which disabled a verification check;
+  \item a text-cleaning step that silently modified 2,680 extra training texts;
+  \item a random forest setting that ran out of memory for a worse score.
+\end{itemize}
+In each case, the error was caught by running a check rather than trusting the explanation. Module ownership and contributions are recorded in \code{CONTRIBUTIONS.md}.
+
+% ------------------------------------------------------------------
+\section{Conclusion}
+
+\begin{enumerate}
+  \item \textbf{Fine-grained emotions can be predicted, but imperfectly.} The final model reaches a test macro-F1 of 0.522, against 0.443 for a TF-IDF baseline. Per-label thresholds and a weighted loss were the most useful choices for rare emotions.
+  \item \textbf{Grouping emotions makes the task much easier} (0.627 on Ekman, 0.694 on sentiment), and the transformer's advantage is largest on polarity.
+  \item \textbf{Models fail where meaning is not in the words}: sarcasm, some negations, implicit emotions, and comments read without their context. The transformer is overconfident; its probabilities should be recalibrated before being shown to a user.
+\end{enumerate}
+
+\textbf{Limits.} Scores are on our cleaned test set only. With 5 to 23 test examples, the F1 of grief, relief, pride and nervousness is very uncertain. The robustness suite is small and illustrates failure modes rather than measuring rates. The labels are subjective and come from raters of one country.
+
+\textbf{Future work.} Larger transformers (BERT-base, RoBERTa), training with the thread context of each comment, and a larger, independently labelled robustness set, notably for sarcasm.
+
+% ------------------------------------------------------------------
+\begin{thebibliography}{9}
+\bibitem{demszky2020} D.~Demszky, D.~Movshovitz-Attias, J.~Ko, A.~Cowen, G.~Nemade and S.~Ravi. GoEmotions: A Dataset of Fine-Grained Emotions. \emph{ACL}, 2020.
+\bibitem{sanh2019} V.~Sanh, L.~Debut, J.~Chaumond and T.~Wolf. DistilBERT, a distilled version of BERT: smaller, faster, cheaper and lighter. \emph{arXiv:1910.01108}, 2019.
+\bibitem{devlin2019} J.~Devlin, M.-W.~Chang, K.~Lee and K.~Toutanova. BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding. \emph{NAACL}, 2019.
+\bibitem{sechidis2011} K.~Sechidis, G.~Tsoumakas and I.~Vlahavas. On the Stratification of Multi-label Data. \emph{ECML PKDD}, 2011.
+\bibitem{breiman2001} L.~Breiman. Random Forests. \emph{Machine Learning}, 45(1), 2001.
+\end{thebibliography}
+
+\end{document}

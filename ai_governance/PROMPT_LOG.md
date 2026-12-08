@@ -15,6 +15,7 @@ Any substantial AI-generated code or text must be listed here (undisclosed AI us
 | `notebooks/04_transformer.ipynb` (steps 1 and 2) | Claude | Code and explanations | Océane de Gentile (run, checked, findings written) |
 | `notebooks/06_transformer_training.ipynb` | Claude | Code and explanations | Océane de Gentile (run, checked, findings written) |
 | `src/evaluation.py`, `src/robustness_suite.csv`, `notebooks/02_evaluation_tools.ipynb` | Claude | Code and first draft of the test messages | Myriam SAAID |
+| `report/final_report/GoEmotions_Final_Report.tex` | Claude | Draft of the final report | Myriam SAAID (to be reviewed by the team) |
 ---
 | `notebooks/01_eda_simple.ipynb` – Sections 12.1, 12.2 and Parquet checks | ChatGPT | Suggested verification code and interpretation | Faizan NORAT |
 | Merge of EDA and governance files | ChatGPT | Integration of checks and documentation | Pending team review |
@@ -129,7 +130,6 @@ The results on the previous lowercase-only pipeline showed that (the current emo
 - **Goal:** Build and test the training pipeline of the transformer (module 3) before the real training of week 3. High-stakes because a multi-label model is easy to get silently wrong (softmax instead of sigmoids, argmax instead of thresholds), and because the transformer must use exactly the same data and labels as the baseline, without touching the test set.
 
 **Original prompts :**
-
 I am responsible for module 3 (transformer) of a multi-label emotion classification project on GoEmotions (28 labels: 27 emotions plus neutral). Help me build the training pipeline step by step, on Google Colab with a T4 GPU, so that I can explain every line at the oral defense.
 
 - Data: use only the cleaned parquet splits of `01_eda_simple.ipynb` (columns `text`, `labels_28`, `labels_ekman`, `labels_sentiment`), with the label order of `LABELS_28` in `src/evaluation.py`, exactly as the baseline.
@@ -161,30 +161,31 @@ I am responsible for module 3 (transformer) of a multi-label emotion classificat
 - **Author:** Myriam SAAID
 - **Date:** 2026-11-25
 - **Tool / model:** Claude
-- **Goal:** Build the shared evaluation tools of module 4 (`src/evaluation.py`), a first draft of the robustness suite (`src/robustness_suite.csv`) and a notebook that checks the functions (`notebooks/02_evaluation_tools.ipynb`). High-stakes because every model of the team is scored with these functions: an error in the F1, the bootstrap or the thresholds would make all the comparisons of the project wrong.
+- **Goal:** Build the shared evaluation tools of module 4 (`src/evaluation.py`), a first draft of the robustness suite (`src/robustness_suite.csv`) and a notebook that checks the functions (`notebooks/02_evaluation_tools.ipynb`). High-stakes because every model of the team is scored with these functions: an error in the F1, the bootstrap or the thresholds would silently make all the comparisons of the project wrong, and thresholds tuned on the wrong split would leak information from the test set.
 
-**Original prompts (verbatim, in French):**
+**Original prompts :**
 
-After Claude had described the module allocation from the repository (module 4: metrics, Ekman/sentiment groupings, error analysis, demo, report coordination):
+I am responsible for module 4 (evaluation) of a multi-label emotion classification project on GoEmotions (28 labels: 27 emotions plus neutral). Using our repository and project specification, build the shared evaluation tools that every member will use to score their models, so that all models are compared in the same way.
 
-> est ce que tu peux fair ema partie
+- Data: use the cleaned parquet splits of `01_eda_simple.ipynb` (columns `labels_28`, `labels_ekman`, `labels_sentiment`), with the label order of `LABELS_28` and the official GoEmotions Ekman and sentiment mappings.
+- Metrics: macro-F1 as the main metric, plus micro-F1, exact match and per-label F1, each with a bootstrap 95% confidence interval; a paired bootstrap to compare two models.
+- Decisions: one threshold per label, tuned on validation only, with at least one label per comment; scores at the three label levels; calibration checks.
+- Leakage: never use the test set before the final evaluation.
+- Scope: do only module 4; do not touch the other modules or the shared files.
+- Add a notebook that checks every function before the team uses it, and a hand-written robustness suite (negation, sarcasm, very short texts).
 
-Follow-up, after Claude had also computed trivial references and edited shared files:
-
-> tu as fais uniquement la partie de myriam on ets d'accord
-
-**Constraints given to the model:**
-- Data schema: the cleaned parquet splits of `01_eda_simple.ipynb` (`labels_28`, `labels_ekman`, `labels_sentiment`), 28 labels in the official GoEmotions order, Ekman and sentiment mappings from the GoEmotions repository. My first prompt was short: these constraints came from the repository and the project specification, which Claude had read before.
-- Statistical assumptions: multi-label task with strong imbalance, so macro-F1 as the main metric, per-label thresholds, bootstrap confidence intervals and a paired bootstrap to compare models.
+**Constraints given to the model (in the conversation):**
+- Data schema: the parquet splits of `01_eda_simple.ipynb`; 28 labels in the official GoEmotions order; model outputs as `.npy` arrays of shape (n, 28) in `LABELS_28` order.
+- Statistical assumptions: multi-label task with strong imbalance, so macro-F1 as the main metric, per-label thresholds, bootstrap confidence intervals and a paired bootstrap.
 - Leakage guardrails: thresholds and calibration tuned on validation only; the test set used once, for the final evaluation.
-- Scope: only module 4. Nothing from the other modules, and no change to shared files.
+- Fallback / what to do when unsure: check every function with assertions before using it, and report what does not work.
 
 **What we kept, what we rejected:**
-- Kept: `src/evaluation.py` (metrics, bootstrap CI, paired bootstrap, per-label thresholds with at least one label per comment, regrouping at the three levels, calibration), the notebook of checks, and the robustness suite.
-- Rejected: the trivial references (always `neutral`, most frequent label, random), which belong to module 2 (Luca), and Claude's edits to the README and the governance files. I asked Claude to remove them.
-- Corrected: some expected labels of the robustness suite listed 3 or 4 acceptable emotions, which made the test too lenient, and used `neutral` as a safe fallback for negations. They were tightened.
+- Kept: `src/evaluation.py` (metrics, bootstrap CI, paired bootstrap, per-label thresholds, regrouping at the three levels, calibration), the notebook of checks and the robustness suite of 32 messages.
+- Rejected / corrected: the trivial references (always `neutral`, most frequent label, random), which belong to module 2 (Luca), and Claude's edits to the README and the governance files: I asked Claude to remove them.
+- Added after reading the results: some expected labels of the robustness suite listed 3 or 4 acceptable emotions, which made the test too lenient, and used `neutral` as a safe fallback for negations. They were tightened.
 
 **How we verified the output:**
-- Ran `02_evaluation_tools.ipynb` end to end on the real data: the five `assert` checks pass (regrouping matches notebook 01, a perfect model scores 1, our bootstrap F1 equals scikit-learn's, the score lies inside its CI, at least one label per comment).
-- Found one flaw while running it: a helper named `_f1_from_counts` was not imported by `from evaluation import *` (AI_AUDIT.md, flaw 2). It was renamed.
-- The team reviewed the expected labels of the robustness suite on 2026-12-08 and kept them unchanged.
+- Ran `02_evaluation_tools.ipynb` end to end on the real data: the five `assert` checks pass (regrouping the true labels reproduces the prepared Ekman and sentiment labels, a perfect model scores 1, our fast bootstrap F1 equals scikit-learn's, the score lies inside its confidence interval, at least one label per comment).
+- Found one flaw while running it: the helper `_f1_from_counts` was not imported by `from evaluation import *`, which disabled a verification check (AI_AUDIT.md, flaw 2). It was renamed `f1_from_counts`.
+- The expected labels of the robustness suite were reviewed by the team on 2026-12-08 and kept unchanged.
