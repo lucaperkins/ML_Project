@@ -14,7 +14,7 @@ For each one, show how the prompt constrained the model: data schema, statistica
 | `notebooks/04_transformer.ipynb` (steps 1 and 2) | Claude | Code and explanations | Océane de Gentile (run, checked, findings written) |
 | `notebooks/06_transformer_training.ipynb` | Claude | Code and explanations | Océane de Gentile (run, checked, findings written) |
 | `src/evaluation.py`, `src/robustness_suite.csv`, `notebooks/02_evaluation_tools.ipynb` | Claude | Code and first draft of the test messages | Myriam SAAID |
-| `report/final_report/GoEmotions_Final_Report.tex` | Claude | Draft of the final report | Myriam SAAID (reviewed by the team) |
+| `report/latex/GoEmotions_Final_Report.tex` | Claude | Draft of the final report | Myriam SAAID (reviewed by the team) |
 | `notebooks/03_baseline.ipynb` | Claude | Code and summary text | Luca PERKINS (reviewed, checked the results) |
 | `notebooks/05_ensembles.ipynb` | Claude | Code and summary text | Luca PERKINS (reviewed, checked the results, caught AI_AUDIT flaw 7) |
 | `notebooks/10_final_test_evaluation.ipynb` | Claude | Code and summary text | Luca PERKINS (reviewed, checked the results) |

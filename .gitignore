@@ -12,3 +12,6 @@ course_docs/
 
 # files waiting to be deleted
 _to_delete/
+
+# submission archive (built from the repo, not committed)
+*.zip
